@@ -18,6 +18,7 @@ v_analyze                           boolean;
 v_async_partitioning_in_progress    text;
 v_column_list_filtered              text;
 v_control                           text;
+v_exclusion_constraint              text;
 v_control_type                      text;
 v_default_batch_max_timestamp       timestamptz;
 v_default_batch_min_timestamp       timestamptz;
@@ -131,7 +132,8 @@ IF v_control_type = 'time' THEN
     WHERE n.nspname = v_parent_schemaname
     AND c.relname = 'partman_tmp_storage_' || v_parent_tablename;
 
-    IF v_default_batch_min_timestamp IS NOT NULL THEN
+    -- Resume committed staging even if the default became completely empty.
+    IF v_default_batch_min_timestamp IS NOT NULL OR v_async_partitioning_in_progress IS NOT NULL THEN
         -- only need to do this stuff once
         v_run_cleanup := true;
 
@@ -174,7 +176,48 @@ IF v_control_type = 'time' THEN
                 EXECUTE pg_catalog.format('SELECT min(%s) FROM ONLY %s', v_partition_expression, v_temp_storage_table) INTO v_temp_batch_min_timestamp;
                 RAISE DEBUG 'partition_data_async: before loop to move data out of temp - v_temp_batch_min_timestamp: %', v_temp_batch_min_timestamp;
 
+                -- A stable name permits retry after cancellation between commits.
+                -- Epoch values keep the name independent of the session timezone.
+                v_exclusion_constraint := 'partman_async_excl_' || pg_catalog.md5(
+                    p_parent_table || ':' ||
+                    extract(epoch FROM v_target_child_min_timestamp)::text || ':' ||
+                    extract(epoch FROM v_target_child_max_timestamp)::text);
+
+                IF NOT EXISTS (
+                    SELECT 1
+                    FROM pg_catalog.pg_constraint
+                    WHERE conrelid = pg_catalog.to_regclass(pg_catalog.format(
+                        '%I.%I', v_default_schemaname, v_default_tablename))
+                    AND conname = v_exclusion_constraint
+                ) THEN
+                    -- Brief ACCESS EXCLUSIVE lock. NOT VALID avoids scanning here.
+                    -- New writes in this range are rejected until attachment.
+                    EXECUTE pg_catalog.format(
+                        'ALTER TABLE %I.%I ADD CONSTRAINT %I '
+                        'CHECK (%s < %L OR %s >= %L) NOT VALID'
+                        , v_default_schemaname, v_default_tablename
+                        , v_exclusion_constraint
+                        , v_partition_expression, v_target_child_min_timestamp
+                        , v_partition_expression, v_target_child_max_timestamp);
+                END IF;
+                -- Essential: release ADD CONSTRAINT's exclusive lock before scanning.
+                COMMIT;
+
+                -- SHARE UPDATE EXCLUSIVE permits ordinary concurrent reads/writes.
+                EXECUTE pg_catalog.format(
+                    'ALTER TABLE %I.%I VALIDATE CONSTRAINT %I'
+                    , v_default_schemaname, v_default_tablename
+                    , v_exclusion_constraint);
+                COMMIT;
+
+                -- The validated exclusion check lets ATTACH skip the default scan.
                 v_analyze := @extschema@.create_partition_time(p_parent_table, ARRAY[v_target_child_min_timestamp]);
+                EXECUTE pg_catalog.format(
+                    'ALTER TABLE %I.%I DROP CONSTRAINT %I'
+                    , v_default_schemaname, v_default_tablename
+                    , v_exclusion_constraint);
+                -- Async data is already staged: release DDL locks before restoring it.
+                COMMIT;
 
                 WHILE v_temp_batch_min_timestamp IS NOT NULL
                 LOOP
