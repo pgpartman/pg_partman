@@ -183,37 +183,57 @@ IF v_control_type = 'time' THEN
                     extract(epoch FROM v_target_child_min_timestamp)::text || ':' ||
                     extract(epoch FROM v_target_child_max_timestamp)::text);
 
-                IF NOT EXISTS (
-                    SELECT 1
-                    FROM pg_catalog.pg_constraint
-                    WHERE conrelid = pg_catalog.to_regclass(pg_catalog.format(
-                        '%I.%I', v_default_schemaname, v_default_tablename))
-                    AND conname = v_exclusion_constraint
-                ) THEN
-                    -- Brief ACCESS EXCLUSIVE lock. NOT VALID avoids scanning here.
-                    -- New writes in this range are rejected until attachment.
+                -- Only exclude ranges that ended before today's midnight in the
+                -- maintenance session timezone. Today's traffic must remain writable.
+                IF v_target_child_max_timestamp <= pg_catalog.date_trunc('day', pg_catalog.clock_timestamp()) THEN
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_constraint
+                        WHERE conrelid = pg_catalog.to_regclass(pg_catalog.format(
+                            '%I.%I', v_default_schemaname, v_default_tablename))
+                        AND conname = v_exclusion_constraint
+                    ) THEN
+                        -- Brief ACCESS EXCLUSIVE lock. NOT VALID avoids scanning here.
+                        -- New writes in this range are rejected until attachment.
+                        EXECUTE pg_catalog.format(
+                            'ALTER TABLE %I.%I ADD CONSTRAINT %I '
+                            'CHECK (%s < %L OR %s >= %L) NOT VALID'
+                            , v_default_schemaname, v_default_tablename
+                            , v_exclusion_constraint
+                            , v_partition_expression, v_target_child_min_timestamp
+                            , v_partition_expression, v_target_child_max_timestamp);
+                    END IF;
+                    -- Essential: release ADD CONSTRAINT's exclusive lock before scanning.
+                    COMMIT;
+
+                    -- SHARE UPDATE EXCLUSIVE permits ordinary concurrent reads/writes.
                     EXECUTE pg_catalog.format(
-                        'ALTER TABLE %I.%I ADD CONSTRAINT %I '
-                        'CHECK (%s < %L OR %s >= %L) NOT VALID'
+                        'ALTER TABLE %I.%I VALIDATE CONSTRAINT %I'
                         , v_default_schemaname, v_default_tablename
-                        , v_exclusion_constraint
-                        , v_partition_expression, v_target_child_min_timestamp
-                        , v_partition_expression, v_target_child_max_timestamp);
+                        , v_exclusion_constraint);
+                    COMMIT;
+
+                ELSE
+                    -- Clean up a check left by the earlier, unrestricted patch.
+                    -- Do not introduce an exclusion check for an active range.
+                    IF EXISTS (
+                        SELECT 1
+                        FROM pg_catalog.pg_constraint
+                        WHERE conrelid = pg_catalog.to_regclass(pg_catalog.format(
+                            '%I.%I', v_default_schemaname, v_default_tablename))
+                        AND conname = v_exclusion_constraint
+                    ) THEN
+                        EXECUTE pg_catalog.format(
+                            'ALTER TABLE %I.%I DROP CONSTRAINT %I'
+                            , v_default_schemaname, v_default_tablename
+                            , v_exclusion_constraint);
+                    END IF;
                 END IF;
-                -- Essential: release ADD CONSTRAINT's exclusive lock before scanning.
-                COMMIT;
 
-                -- SHARE UPDATE EXCLUSIVE permits ordinary concurrent reads/writes.
-                EXECUTE pg_catalog.format(
-                    'ALTER TABLE %I.%I VALIDATE CONSTRAINT %I'
-                    , v_default_schemaname, v_default_tablename
-                    , v_exclusion_constraint);
-                COMMIT;
-
-                -- The validated exclusion check lets ATTACH skip the default scan.
+                -- For historical ranges the validated check lets ATTACH skip the default scan.
                 v_analyze := @extschema@.create_partition_time(p_parent_table, ARRAY[v_target_child_min_timestamp]);
                 EXECUTE pg_catalog.format(
-                    'ALTER TABLE %I.%I DROP CONSTRAINT %I'
+                    'ALTER TABLE %I.%I DROP CONSTRAINT IF EXISTS %I'
                     , v_default_schemaname, v_default_tablename
                     , v_exclusion_constraint);
                 -- Async data is already staged: release DDL locks before restoring it.
