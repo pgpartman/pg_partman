@@ -341,6 +341,15 @@ void pg_partman_bgw_main(Datum main_arg) {
         }
 
 
+        /*
+         * WaitForBackgroundWorkerShutdown() resets our latch, so a SIGTERM received while
+         * waiting on a dynamic worker would otherwise be missed until the interval expires.
+         */
+        if (got_sigterm) {
+            elog(LOG, "pg_partman master BGW received SIGTERM. Shutting down. (got_sigterm: %d)", got_sigterm);
+            return;
+        }
+
         elog(DEBUG2, "pgpartman_bgw: Latch status just before waitlatch call: %d", MyProc->procLatch.is_set);
 
         rc = WaitLatch(&MyProc->procLatch,
