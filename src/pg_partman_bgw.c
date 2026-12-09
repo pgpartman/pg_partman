@@ -21,6 +21,7 @@
 /* these headers are used by this particular worker's code */
 #include "access/xact.h"
 #include "executor/spi.h"
+#include "executor/spi_priv.h"
 #include "fmgr.h"
 #include "lib/stringinfo.h"
 #include "pgstat.h"
@@ -32,6 +33,7 @@
 #include "tcop/pquery.h"
 #include "utils/memutils.h"
 
+#include "cdb/cdbvars.h"
 
 #ifdef PG_MODULE_MAGIC_EXT
 PG_MODULE_MAGIC_EXT(.name = "pg_partman", .version = "5.3.0");
@@ -102,6 +104,9 @@ static void pg_partman_bgw_sighup(SIGNAL_ARGS) {
 void
 _PG_init(void)
 {
+	if (Gp_role != GP_ROLE_DISPATCH)
+		return;
+
     BackgroundWorker worker;
 
     DefineCustomIntVariable("pg_partman_bgw.interval",
@@ -385,7 +390,6 @@ void pg_partman_bgw_run_maint(Datum arg) {
     List                *elemlist;
     int                 ret;
     StringInfoData      buf;
-    SPIExecuteOptions   spi_exec_opts;
     Portal              portal = ActivePortal;
     bool                portal_created = false;
 
@@ -427,7 +431,6 @@ void pg_partman_bgw_run_maint(Datum arg) {
 
     SetCurrentStatementStartTimestamp();
 
-    SPI_connect_ext(SPI_OPT_NONATOMIC);
     if (!PortalIsValid(portal)) {
         portal_created = true;
         portal = CreateNewPortal();
@@ -437,13 +440,19 @@ void pg_partman_bgw_run_maint(Datum arg) {
 
         // This portal does not run any query.  Start it and mark it as
         // active
-        PortalDefineQuery(portal, NULL, "", CMDTAG_UNKNOWN, NIL, NULL);
-        PortalStart(portal, NULL, 0, InvalidSnapshot);
+        PortalDefineQuery(portal, NULL, "", T_CallStmt, NULL, NIL, NULL);
+        PortalStart(portal, NULL, 0, InvalidSnapshot, NULL);
         MarkPortalActive(portal);
         ActivePortal = portal;
         PortalContext = portal->portalContext;
         EnsurePortalSnapshotExists();
     }
+    // Connect after the portal has been created so that the portal context
+    // already exists. 
+    int rc = SPI_connect_ext(SPI_OPT_NONATOMIC);
+    ereportif(rc != SPI_OK_CONNECT, ERROR,
+              (errcode(ERRCODE_INTERNAL_ERROR), errmsg("[pg_partman] SPI_connect failed"),
+                      errdetail("%s", SPI_result_code_string(rc))));
 
     pgstat_report_appname("pg_partman dynamic background worker");
 
@@ -520,9 +529,9 @@ void pg_partman_bgw_run_maint(Datum arg) {
 
 
     // Call refresh_metric_views procedure non-atomically
-    memset(&spi_exec_opts, 0, sizeof(spi_exec_opts));
-    spi_exec_opts.allow_nonatomic = true;
-    ret = SPI_execute_extended(buf.data, &spi_exec_opts);
+    SPIPlanPtr planPtr = SPI_prepare(buf.data, 0, NULL);
+    planPtr->no_snapshots = true;
+    ret = SPI_execute_plan(planPtr, NULL, NULL, false, 0);
 
     if (ret != SPI_OK_UTILITY)
         elog(FATAL, "Cannot call pg_partman run_maintenance_proc() procedure: error code %d", ret);

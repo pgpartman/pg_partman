@@ -6,6 +6,8 @@
 \set ON_ERROR_STOP true
 
 BEGIN;
+-- This test checks query plans and does not expect dynamic scans.
+SET optimizer = OFF;
 SELECT set_config('search_path','partman, public',false);
 -- Child boundaries are built in the session time zone and the queries below use UTC bounds
 SET TimeZone = 'UTC';
@@ -68,7 +70,7 @@ SELECT is(
     (SELECT count(*)::int FROM uuid_pruning_plan WHERE line ~ 'Seq Scan on uuid_pruning_table_')
     , 1, 'Check query filtered with uuid7_time_encoder() is pruned to one child table');
 SELECT is(
-    (SELECT count(*)::int FROM uuid_pruning_plan WHERE line ~ 'Seq Scan on uuid_pruning_table_p20260301 ')
+    (SELECT count(*)::int FROM uuid_pruning_plan WHERE line ~ 'Seq Scan on uuid_pruning_table_p20260301')
     , 1, 'Check the remaining child table is uuid_pruning_table_p20260301');
 SELECT is(
     (SELECT count(*)::int FROM uuid_pruning_plan WHERE line ~ 'uuid7_time_encoder')

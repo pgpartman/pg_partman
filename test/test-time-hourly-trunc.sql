@@ -154,8 +154,10 @@ SELECT table_privs_are('partman_test', 'time_taptest_table_123456789012345678901
 SELECT table_privs_are('partman_test', 'time_taptest_table_123456789012345678901234567_p'||to_char(date_trunc('hour', CURRENT_TIMESTAMP)+'7 hours'::interval, 'YYYYMMDD_HH24MISS'), 'partman_revoke',
     ARRAY['SELECT'], 'Check partman_revoke privileges of time_taptest_table_123456789012345678901234567_p'||to_char(date_trunc('hour', CURRENT_TIMESTAMP)+'7 hours'::interval, 'YYYYMMDD_HH24MISS'));
 
-GRANT DELETE ON partman_test.time_taptest_table_1234567890123456789012345678901234567890 TO partman_basic;
-REVOKE ALL ON partman_test.time_taptest_table_1234567890123456789012345678901234567890 FROM partman_revoke;
+-- GGDB: In the Greengage GRANT and REVOKE, by default it is also applied to the
+-- child partitions, but the test expects it to apply it only to the root.
+GRANT DELETE ON ONLY partman_test.time_taptest_table_1234567890123456789012345678901234567890 TO partman_basic;
+REVOKE ALL ON ONLY partman_test.time_taptest_table_1234567890123456789012345678901234567890 FROM partman_revoke;
 ALTER TABLE partman_test.time_taptest_table_1234567890123456789012345678901234567890 OWNER TO partman_owner;
 
 UPDATE part_config SET premake = 6 WHERE parent_table = 'partman_test.time_taptest_table_1234567890123456789012345678901234567890';

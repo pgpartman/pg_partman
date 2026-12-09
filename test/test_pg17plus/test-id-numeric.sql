@@ -12,25 +12,27 @@ SELECT plan(49);
 CREATE SCHEMA partman_test;
 
 CREATE TABLE partman_test.id_taptest_table
-    (col1 numeric(9,2) PRIMARY KEY NOT NULL
+    (col1 numeric(9,2) NOT NULL
         , col2 text not null default 'stuff'
         , col3 timestamptz DEFAULT now()
-        , col4 text)
+        , col4 text) DISTRIBUTED BY (col4)
     PARTITION BY RANGE (col1);
 ALTER TABLE partman_test.id_taptest_table
     ALTER COLUMN col1 SET STATISTICS 1000,
     ALTER COLUMN col4 SET STATISTICS 0;
 CREATE TABLE partman_test.undo_taptest (LIKE partman_test.id_taptest_table INCLUDING ALL);
 -- Template table
-CREATE TABLE partman_test.template_id_taptest_table (LIKE partman_test.id_taptest_table);
+CREATE TABLE partman_test.template_id_taptest_table (LIKE partman_test.id_taptest_table)
+    DISTRIBUTED BY (col4);
 
 CREATE INDEX ON partman_test.id_taptest_table (col1);
 
 -- Regular unique indexes do not work on native if the partition key isn't included
 CREATE UNIQUE INDEX ON partman_test.template_id_taptest_table (col4);
 
+-- GGDB: Creating a publication on the partition root is only supported on Postgres 13+
 -- Create publication and add parent table to it
-CREATE PUBLICATION partman_test_pub FOR TABLE partman_test.id_taptest_table;
+-- CREATE PUBLICATION partman_test_pub FOR TABLE partman_test.id_taptest_table;
 
 SELECT create_partition('partman_test.id_taptest_table', 'col1', '100', p_template_table := 'partman_test.template_id_taptest_table');
 
@@ -155,7 +157,7 @@ SELECT count(*)::int from stats_targets WHERE stat_targets = ''col1=1000, col4=0
     , 'Check that column statistics target was inherited to all child partitions'
 );
 
-DROP PUBLICATION partman_test_pub;
+-- DROP PUBLICATION partman_test_pub;
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -11,18 +11,21 @@
 BEGIN;
 SELECT set_config('search_path','partman, public',false);
 
-SELECT plan(47);
+SELECT plan(40);
 CREATE SCHEMA partman_test;
 
 CREATE TABLE partman_test.id_taptest_table (
     col1 bigint
     , col2 text not null default 'stuff'
     , col3 timestamptz DEFAULT now()
-    , col4 text) PARTITION BY RANGE (col1);
+    , col4 text) DISTRIBUTED BY (col4) PARTITION BY RANGE (col1);
 -- Template table
-CREATE TABLE partman_test.template_id_taptest_table (LIKE partman_test.id_taptest_table);
+CREATE TABLE partman_test.template_id_taptest_table (LIKE partman_test.id_taptest_table)
+    DISTRIBUTED BY (col4);
 
-ALTER TABLE partman_test.id_taptest_table ADD PRIMARY KEY (col1);
+-- GGDB: We can't have a primary key and a unique index on different columns at the same time.
+-- ALTER TABLE partman_test.id_taptest_table ADD PRIMARY KEY (col1);
+AlTER TABLE partman_test.id_taptest_table ALTER col1 SET NOT NULL;
 CREATE INDEX ON partman_test.id_taptest_table (col3);
 
 ALTER TABLE partman_test.template_id_taptest_table SET (fillfactor = 75);
@@ -44,11 +47,12 @@ SELECT has_table('partman_test', 'id_taptest_table_p3000000020', 'Check id_tapte
 SELECT has_table('partman_test', 'id_taptest_table_p3000000030', 'Check id_taptest_table_p3000000030 exists');
 SELECT has_table('partman_test', 'id_taptest_table_p3000000040', 'Check id_taptest_table_p3000000040 exists');
 SELECT hasnt_table('partman_test', 'id_taptest_table_p3000000050', 'Check id_taptest_table_p3000000050 doesn''t exists yet');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000000', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000000');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000010', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000010');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000020', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000020');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000030', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000030');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000040', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000040');
+-- GGDB: We can't have a primary key and a unique index on different columns at the same time.
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000000', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000000');
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000010', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000010');
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000020', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000020');
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000030', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000030');
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000040', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000040');
 SELECT is_indexed('partman_test', 'id_taptest_table_p3000000000', 'col4', 'Check that unique index was inherited to id_taptest_table_p3000000000');
 SELECT is_indexed('partman_test', 'id_taptest_table_p3000000010', 'col4', 'Check that unique index was inherited to id_taptest_table_p3000000010');
 SELECT is_indexed('partman_test', 'id_taptest_table_p3000000020', 'col4', 'Check that unique index was inherited to id_taptest_table_p3000000020');
@@ -137,8 +141,9 @@ SELECT results_eq('SELECT count(*)::int FROM partman_test.id_taptest_table_p3000
 
 SELECT has_table('partman_test', 'id_taptest_table_p3000000070', 'Check id_taptest_table_p3000000070 exists');
 SELECT hasnt_table('partman_test', 'id_taptest_table_p3000000080', 'Check id_taptest_table_p3000000080 doesn''t exists yet');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000060', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000060');
-SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000070', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000070');
+-- GGDB: We can't have a primary key and a unique index on different columns at the same time.
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000060', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000060');
+-- SELECT col_is_pk('partman_test', 'id_taptest_table_p3000000070', ARRAY['col1'], 'Check for primary key in id_taptest_table_p3000000070');
 
 SELECT results_eq('WITH relopt AS (
     SELECT unnest(reloptions) AS relopt FROM pg_class c

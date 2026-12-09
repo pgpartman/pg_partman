@@ -176,7 +176,7 @@ FOREACH v_time IN ARRAY p_partition_times LOOP
 
 
     -- Same INCLUDING list is used in create_partition()
-    v_sql := v_sql || format(' TABLE %I.%I (LIKE %I.%I INCLUDING COMMENTS INCLUDING COMPRESSION INCLUDING CONSTRAINTS INCLUDING DEFAULTS INCLUDING GENERATED INCLUDING STATISTICS INCLUDING STORAGE) '
+    v_sql := v_sql || format(' TABLE %I.%I (LIKE %I.%I INCLUDING COMMENTS INCLUDING CONSTRAINTS INCLUDING DEFAULTS INCLUDING GENERATED INCLUDING STATISTICS INCLUDING STORAGE INCLUDING ENCODING INCLUDING RELOPT INCLUDING AM) '
                                 , v_parent_schema
                                 , v_partition_name
                                 , v_parent_schema

@@ -5,7 +5,7 @@ EXTVERSION = $(shell grep default_version $(EXTENSION).control | \
 PG_CONFIG ?= pg_config
 PG_VER = $(shell $(PG_CONFIG) --version | sed "s/^[^ ]* \([0-9]*\).*$$/\1/" 2>/dev/null)
 
-PG_VER_min = 14
+PG_VER_min = 12
 
 ifeq ($(shell expr "$(PG_VER_min)" \<=  "$(PG_VER)"), 0)
 $(error Minimum version of PostgreSQL required is $(PG_VER_min) (but have $(PG_VER)))

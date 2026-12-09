@@ -142,8 +142,8 @@ IF NOT @extschema@.check_partition_type(p_type) THEN
     RAISE EXCEPTION '% is not a valid partitioning type for pg_partman', p_type;
 END IF;
 
-IF current_setting('server_version_num')::int < 140000 THEN
-    RAISE EXCEPTION 'pg_partman requires PostgreSQL 14 or greater';
+IF current_setting('server_version_num')::int < 120000 THEN
+    RAISE EXCEPTION 'pg_partman requires PostgreSQL 12 or greater';
 END IF;
 -- Check if given parent table has been already set up as a partitioned table
 SELECT p.partstrat
@@ -613,7 +613,7 @@ IF p_default_table THEN
     v_sql := 'CREATE';
 
     -- Same INCLUDING list is used in create_partition_*(). INDEXES is handled when partition is attached if it's supported.
-    v_sql := v_sql || format(' TABLE IF NOT EXISTS %I.%I (LIKE %I.%I INCLUDING COMMENTS INCLUDING COMPRESSION INCLUDING CONSTRAINTS INCLUDING DEFAULTS INCLUDING GENERATED INCLUDING STATISTICS INCLUDING STORAGE)'
+    v_sql := v_sql || format(' TABLE IF NOT EXISTS %I.%I (LIKE %I.%I INCLUDING COMMENTS INCLUDING CONSTRAINTS INCLUDING DEFAULTS INCLUDING GENERATED INCLUDING STATISTICS INCLUDING STORAGE INCLUDING ENCODING INCLUDING RELOPT INCLUDING AM)'
         , v_parent_schemaname, v_default_partition, v_parent_schemaname, v_parent_tablename);
     IF v_parent_tablespace IS NOT NULL THEN
         v_sql := format('%s TABLESPACE %I ', v_sql, v_parent_tablespace);

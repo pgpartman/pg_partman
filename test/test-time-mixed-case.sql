@@ -266,8 +266,10 @@ ARRAY['SELECT','INSERT','UPDATE'],
 SELECT table_privs_are('Partman_Test', 'Time_Taptest_Table_p'||to_char(CURRENT_TIMESTAMP+'5 days'::interval, 'YYYYMMDD'), 'Partman_Revoke',
     ARRAY['SELECT'], 'Check Partman_Revoke privileges of Time_Taptest_Table_p'||to_char(CURRENT_TIMESTAMP+'5 days'::interval, 'YYYYMMDD'));
 
-GRANT DELETE ON "Partman_Test"."Time_Taptest_Table" TO "Partman_Basic";
-REVOKE ALL ON "Partman_Test"."Time_Taptest_Table" FROM "Partman_Revoke";
+-- GGDB: In the Greengage GRANT and REVOKE, by default it is also applied to the
+-- child partitions, but the test expects it to apply it only to the root.
+GRANT DELETE ON ONLY "Partman_Test"."Time_Taptest_Table" TO "Partman_Basic";
+REVOKE ALL ON ONLY "Partman_Test"."Time_Taptest_Table" FROM "Partman_Revoke";
 
 ALTER TABLE "Partman_Test"."Time_Taptest_Table" OWNER TO "Partman_Owner";
 

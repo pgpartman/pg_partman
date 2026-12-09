@@ -21,8 +21,9 @@ CREATE TABLE partman_test.time_taptest_table
 
 ALTER TABLE partman_test.time_taptest_table REPLICA IDENTITY FULL;
 
+-- GGDB: Creating a publication on the partition root is only supported on Postgres 13+
 -- Create publication before child tables to check it was inherited
-CREATE PUBLICATION partman_test_publication FOR TABLE partman_test.time_taptest_table;
+-- CREATE PUBLICATION partman_test_publication FOR TABLE partman_test.time_taptest_table;
 
 SELECT create_partition('partman_test.time_taptest_table', 'col3', '1 day');
 

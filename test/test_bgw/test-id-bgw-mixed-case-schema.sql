@@ -109,8 +109,10 @@ SELECT table_privs_are('partman_test', 'id_taptest_table_p50', 'partman_basic', 
 SELECT table_privs_are('partman_test', 'id_taptest_table_p50', 'partman_revoke', ARRAY['SELECT'], 'Check partman_revoke privileges of id_taptest_table_p50');
 SELECT table_privs_are('partman_test', 'id_taptest_table_p60', 'partman_revoke', ARRAY['SELECT'], 'Check partman_revoke privileges of id_taptest_table_p60');
 
-GRANT DELETE ON partman_test.id_taptest_table TO partman_basic;
-REVOKE ALL ON partman_test.id_taptest_table FROM partman_revoke;
+-- GGDB: In the Greengage GRANT and REVOKE, by default it is also applied to the
+-- child partitions, but the test expects it to apply it only to the root.
+GRANT DELETE ON ONLY partman_test.id_taptest_table TO partman_basic;
+REVOKE ALL ON ONLY partman_test.id_taptest_table FROM partman_revoke;
 ALTER TABLE partman_test.id_taptest_table OWNER TO partman_owner;
 INSERT INTO partman_test.id_taptest_table (col1) VALUES (generate_series(26,38));
 
