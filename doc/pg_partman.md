@@ -41,6 +41,7 @@ Table of Contents
     - [partition_data_id](#partition_data_id)
     - [partition_data_proc](#partition_data_proc)
     - [create_partition_time](#create_partition_time)
+    - [create_partition_time_proc](#create_partition_time_proc)
     - [create_partition_id](#create_partition_id)
  - [Maintenance Objects](#maintenance-objects)
     - [run_maintenance](#run_maintenance)
@@ -427,6 +428,22 @@ RETURNS boolean
  * `p_start_partition` - When using subpartitioning, allows passing along the start partition value for the subpartition child tables.
  * Returns TRUE if any child tables were created for the given timestamptz values. Returns false if no child tables were created.
 
+
+<a id="create_partition_time_proc"></a>
+```sql
+create_partition_time_proc(
+    p_parent_table text
+    , p_partition_times timestamptz[]
+    , p_start_partition text DEFAULT NULL
+)
+```
+
+ * Creates specific time partitions by calling `create_partition_time()`, with a separately committed exclusion check on the default partition. Supports native `date`, `timestamp`, and `timestamptz` control columns with `epoch = 'none'`; encoded time and integer epoch keys are not supported.
+ * Run with `CALL` outside an explicit transaction, using the normal maintenance timezone. Parameters have the same meaning as in `create_partition_time()`. Each requested partition is committed separately.
+ * Adds a `NOT VALID` check excluding the requested range and commits before validating it. Validation still scans the default, but permits ordinary reads and writes outside the excluded range. The validated check lets attachment skip that default scan. Adding the check and attaching still require brief exclusive locks, which may wait behind existing transactions.
+ * Unlike the historical-only optimization in `partition_data_async()`, this explicit procedure also prepares checks for current or future ranges. Writes into the requested range are rejected until attachment commits. Do not use it to create a range receiving live writes without coordinating those writers.
+ * No rows are moved. If the default contains rows in the requested range, validation fails. A committed check can remain after an error or cancellation; retrying the same request reuses it. Alternatively, inspect and remove the matching `partman_create_excl_*` constraint to restore writes before migrating those rows. Never drop unrelated checks or staging tables. Only run one migration/creation operation for the partition set at a time.
+ * The check is dropped after successful attachment. Already attached children and parents without a default are passed directly to the original function.
 
 <a id="create_partition_id"></a>
 ```sql
