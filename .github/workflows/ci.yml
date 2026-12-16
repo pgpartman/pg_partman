@@ -14,8 +14,25 @@ jobs:
     runs-on: ubuntu-latest
     container: pgxn/pgxn-tools
     steps:
-      - run: CREATE_OPTIONS="--pgoption max_locks_per_transaction=128" pg-start ${{ matrix.pg }} postgresql-${{ matrix.pg }}-pgtap
+      - run: |
+          export CREATE_OPTIONS="--pgoption max_locks_per_transaction=128"
+          if [ "${{ matrix.pg }}" = 18 ]; then
+            CREATE_OPTIONS="$CREATE_OPTIONS --pgoption max_prepared_transactions=8 --pgoption wal_level=logical"
+          fi
+          pg-start ${{ matrix.pg }} postgresql-${{ matrix.pg }}-pgtap
       - uses: actions/checkout@v5
       - run: make install
       - run: psql -U postgres -c 'CREATE SCHEMA partman; CREATE EXTENSION pg_partman SCHEMA partman; CREATE EXTENSION pgtap'
       - run: pg_prove --username postgres --ext .sql --comments --verbose --failures test
+      - name: Check out the 5.0.1 install fixture
+        if: matrix.pg == 18
+        uses: actions/checkout@v5
+        with:
+          ref: 61b2beb0bf2384b4da4dcee4952d52525d418dab
+          path: fixture-5.0.1
+      - name: Test prepared extension upgrades
+        if: matrix.pg == 18
+        run: |
+          make -C fixture-5.0.1 NO_BGW=1
+          install -m 644 fixture-5.0.1/sql/pg_partman--5.0.1.sql "$(pg_config --sharedir)/extension/"
+          psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -f test/test_manual/test-upgrade-2pc.sql

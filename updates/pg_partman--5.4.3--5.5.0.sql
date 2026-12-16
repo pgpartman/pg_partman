@@ -4,9 +4,9 @@ ALTER TABLE @extschema@.part_config_sub ADD COLUMN sub_detach_before_drop BOOLEA
 ALTER TABLE @extschema@.part_config ADD COLUMN maintenance_role TEXT DEFAULT current_user;
 ALTER TABLE @extschema@.part_config_sub ADD COLUMN sub_maintenance_role TEXT DEFAULT current_user;
 
-CREATE TEMP TABLE partman_preserve_privs_temp (statement text);
+CREATE UNLOGGED TABLE @extschema@.partman_preserve_privs_temp (statement text);
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.check_subpart_sameconfig(text)  TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
@@ -5451,7 +5451,7 @@ DO $$
 DECLARE
 v_row   record;
 BEGIN
-    FOR v_row IN SELECT statement FROM partman_preserve_privs_temp LOOP
+    FOR v_row IN SELECT statement FROM @extschema@.partman_preserve_privs_temp LOOP
         IF v_row.statement IS NOT NULL THEN
             EXECUTE v_row.statement;
         END IF;
@@ -5459,4 +5459,4 @@ BEGIN
 END
 $$;
 
-DROP TABLE IF EXISTS partman_preserve_privs_temp;
+DROP TABLE IF EXISTS @extschema@.partman_preserve_privs_temp;

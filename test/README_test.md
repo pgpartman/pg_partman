@@ -39,3 +39,25 @@ Tests for the Background Worker can be found in the test/test_bgw folder. Please
 Tests for procedures are in their own folders. These must be run in stages with manual commands between them since pgTap cannot handle distinct commits within a single test run.
 
 Tests for the reindexing script are in development and will return once the reindexing feature has been updated. They can be found in the test/test_reindex folder. These tests cannot just be run all at once and are not run within rolled back transactions. They must be run in order, one at a time, and there are explicit instructions at the end of each test for what to do next.
+
+Prepared extension upgrades
+---------------------------
+
+Run `test_manual/test-upgrade-2pc.sql` directly with `psql`, not inside a pgTAP transaction. Use a disposable PostgreSQL 14 or 18 cluster with `max_prepared_transactions=8`, `max_locks_per_transaction=128`, `wal_level=logical` and local socket access for `postgres` without a password. The test creates roles, fresh databases, a publication and a subscription in that cluster. Discard the cluster if the test is interrupted.
+
+From the repository root, with `pg_config` pointing to the test installation, build the candidate and the pinned 5.0.1 fixture separately. Install **only** the old base SQL file, not the old control file or update scripts:
+
+```sh
+make NO_BGW=1 install
+fixture=$(mktemp -d)
+git archive 61b2beb0bf2384b4da4dcee4952d52525d418dab | tar -x -C "$fixture"
+make -C "$fixture" NO_BGW=1
+install -m 644 "$fixture/sql/pg_partman--5.0.1.sql" "$(pg_config --sharedir)/extension/"
+psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres -f test/test_manual/test-upgrade-2pc.sql
+```
+
+To reproduce the original failure on a separate disposable installation, use the unpatched 5.5.1 source (`e0a6c384`) for the first `make` above. Use the same fixture and run the candidate's test with `-v baseline=1`. The expected `PREPARE` error is SQLSTATE `0A000`; the installed version must still be 5.0.1.
+
+The patched run checks rollback and commit on each selected path as a non-superuser with schema `CREATE` but no database `TEMP` privilege. It checks explicit routine grants, name collisions and replication of unrelated rows across the upgrade. It does not require Citus.
+
+For future update scripts, preserve grants in `CREATE UNLOGGED TABLE @extschema@.partman_preserve_privs_temp (statement text)`. Qualify every reference and finish the step with `DROP TABLE IF EXISTS @extschema@.partman_preserve_privs_temp` so the next step can reuse the name. Never pre-drop or truncate an existing relation. A temporary table prevents prepare even after it is dropped, while a logged table can publish its rows to subscribers that lack the table.

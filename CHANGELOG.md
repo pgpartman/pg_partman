@@ -1,3 +1,10 @@
+Unreleased
+==========
+BUG FIXES
+---------
+ - Preserve routine grants without blocking `PREPARE TRANSACTION` on the upgrade path from 5.0.1 through 5.5.1. The grant table is now unlogged, so its rows are not published by logical replication. The extension owner needs `CREATE` on the extension schema. Install the corrected update scripts on all nodes before a distributed update.
+
+
 5.5.1
 =====
 BUG FIXES

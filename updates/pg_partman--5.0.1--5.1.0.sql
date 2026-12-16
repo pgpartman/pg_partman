@@ -1,15 +1,15 @@
 -- SEE CHANGELOG.md for all notes and details on this update
 
-CREATE TEMP TABLE partman_preserve_privs_temp (statement text);
+CREATE UNLOGGED TABLE @extschema@.partman_preserve_privs_temp (statement text);
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.check_subpart_sameconfig(text) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
 AND routine_name = 'check_subpart_sameconfig'
 AND grantee != 'PUBLIC';
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.partition_gap_fill(text) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
@@ -4253,7 +4253,7 @@ DO $$
 DECLARE
 v_row   record;
 BEGIN
-    FOR v_row IN SELECT statement FROM partman_preserve_privs_temp LOOP
+    FOR v_row IN SELECT statement FROM @extschema@.partman_preserve_privs_temp LOOP
         IF v_row.statement IS NOT NULL THEN
             EXECUTE v_row.statement;
         END IF;
@@ -4261,4 +4261,4 @@ BEGIN
 END
 $$;
 
-DROP TABLE IF EXISTS partman_preserve_privs_temp;
+DROP TABLE IF EXISTS @extschema@.partman_preserve_privs_temp;

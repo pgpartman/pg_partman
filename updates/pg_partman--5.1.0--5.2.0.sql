@@ -1,22 +1,22 @@
 -- SEE CHANGELOG.md for all notes and details on this update
 
-CREATE TEMP TABLE partman_preserve_privs_temp (statement text);
+CREATE UNLOGGED TABLE @extschema@.partman_preserve_privs_temp (statement text);
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.create_parent(text, text, text, text, text, int, text, boolean, text, text[], text, boolean, text, boolean, text, text) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
 AND routine_name = 'create_parent'
 AND grantee != 'PUBLIC';
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.create_sub_parent(text, text, text, text, boolean, text, text[], int, text, text, boolean, text, boolean, text, text) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
 AND routine_name = 'create_sub_parent'
 AND grantee != 'PUBLIC';
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.check_subpart_sameconfig(text) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
@@ -4298,7 +4298,7 @@ DO $$
 DECLARE
 v_row   record;
 BEGIN
-    FOR v_row IN SELECT statement FROM partman_preserve_privs_temp LOOP
+    FOR v_row IN SELECT statement FROM @extschema@.partman_preserve_privs_temp LOOP
         IF v_row.statement IS NOT NULL THEN
             EXECUTE v_row.statement;
         END IF;
@@ -4306,4 +4306,4 @@ BEGIN
 END
 $$;
 
-DROP TABLE IF EXISTS partman_preserve_privs_temp;
+DROP TABLE IF EXISTS @extschema@.partman_preserve_privs_temp;
