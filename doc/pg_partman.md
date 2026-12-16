@@ -68,6 +68,7 @@ Table of Contents
     - [dump_partition.py](#dump_partition)
     - [vacuum_maintenance.py](#vacuum_maintenance)
     - [check_unique_constraints.py](#check_unique_constraints)
+    - [detach_partitions_concurrently.py](#detach_partitions_concurrently)
 
 ## Features
 
@@ -124,6 +125,9 @@ https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-INTERVAL
 For id-based partitioning, the integer value will set that any partitions with an id value less than the current maximum id value minus the retention value will be dropped. For example, if the current max id is 100 and the retention value is 30, any partitions with id values less than 70 will be dropped. The current maximum id value at the time the drop function is run is always used.
 
 Keep in mind that for subpartition sets, when a parent table has a child dropped, if that child table is in turn partitioned, the drop is a CASCADE and ALL child tables down the entire inheritance tree will be dropped. Also note that a partition set managed by pg_partman must always have at least one child, so retention will never drop the last child table in a set.
+
+The retention system detaches or drops child tables while holding an ACCESS EXCLUSIVE lock on the parent table. If another session has a long running query on the partition set, this lock request has to wait and all other queries on the partition set, including inserts, queue up behind it until the retention run is finished. If this is a problem, the `detach_partitions_concurrently.py` script can apply the retention policy using `DETACH PARTITION ... CONCURRENTLY` instead, which does not block normal reads and writes. See the **Scripts** section for more information.
+
 
 ### Constraint Exclusion
 
@@ -979,4 +983,41 @@ If the extension was installed using *make*, the below script files should have 
  * `--psql`:                  Full path to psql binary if not in current PATH.
  * `--simple`:                Output a single integer value with the total duplicate count. Use this for monitoring software that requires a simple value to be checked for.
  * `--quiet (-q)`:            Suppress all output unless there is a constraint violation found.
+ * `--version`:               Print out the minimum version of `pg_partman` this script is meant to work with. The version of `pg_partman` installed may be greater than this.
+
+
+<a id="detach_partitions_concurrently"></a>
+*`detach_partitions_concurrently.py`*
+
+ * A python script to apply a retention policy to a partition set using `ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY`. The retention system inside the database (`run_maintenance()`, `drop_partition_time()` and `drop_partition_id()`) detaches or drops child tables while holding an ACCESS EXCLUSIVE lock on the parent table, so a long running query on the partition set can cause all other queries on it to queue up. A concurrent detach only takes a SHARE UPDATE EXCLUSIVE lock on the parent table, which does not conflict with normal reads and writes. A concurrent detach cannot be run inside a transaction block, so it cannot be done by any function or procedure inside the database.
+ * The retention period is given with the `--retention` option and works the same as the `retention` column in **`part_config`**, including the check which child tables are eligible and never dropping the last child table of a set. The `retention` column in **`part_config`** must be NULL for the partition set, otherwise `run_maintenance()` would still apply the retention policy with a blocking detach. The script refuses to run if it is set. Keep running `run_maintenance()` as normal to create new child tables.
+ * The other retention options (`retention_keep_table`, `retention_keep_index`, `retention_keep_publication` and `retention_schema`) are read from **`part_config`** and can be overridden with the options below. Child tables are always detached before they are dropped, so `detach_before_drop` is not needed for partition sets that are referenced by a foreign key.
+ * PostgreSQL does not allow a concurrent detach if the partition set has a default partition. If there are child tables eligible for retention and a default partition exists, the script returns an error. Move any data out of the default partition and drop it to use this script.
+ * A concurrent detach waits for all transactions that were using the partition set when the detach started to finish. Other queries are not blocked while it waits. To limit how long it waits, set `lock_timeout` with the options keyword of the connection string, e.g. `-c "host= options='-c lock_timeout=10min'"`.
+ * If the script is interrupted or times out while waiting, the child table is left in a pending detach state. PostgreSQL only allows one pending detach per partition set. The next run of the script completes the pending detach with `DETACH PARTITION ... FINALIZE` if the child table is still eligible for retention. Otherwise the script returns an error and the pending detach has to be finalized manually.
+ * A concurrent detach adds a CHECK constraint to the child table that duplicates its partition constraint, unless an existing constraint already implies it. A blocking detach does not do this. If the child table is kept or moved to the retention schema, the script drops this constraint again, so the table is left the same as after `drop_partition_time()` or `drop_partition_id()`. Constraints that existed before the detach, including the `_partition_check` constraint `pg_partman` creates for epoch based partitioning, are not changed. For a child table that had a pending detach, the script cannot determine whether a matching constraint existed before the interrupted detach, so it does not drop it and prints a warning naming it instead. The constraint added by PostgreSQL cannot be told apart from an identical one created by another session. PostgreSQL rejects any `ALTER TABLE` on the child table while the detach is pending, and if more than one new matching constraint is found after the detach, none are dropped and a warning names them. A constraint with exactly this definition that another session adds to the child table right before the detach starts, or right after it completes, may still be taken for the one added by the detach and be dropped. This only affects manually created constraints, never data, and the table is then the same as after a blocking detach.
+ * After a child table is detached, the remaining retention steps (dropping the CHECK constraint added by the detach and indexes, removing the table from publications, moving it to the retention schema or dropping it, and removing its configuration if it was a subpartition parent) are done in a single transaction that only locks the detached child table (and its own partitions if it is a subpartition parent). If this fails, none of these steps are applied and the child table is left as a standalone table in its original schema, still with the CHECK constraint added by the detach. The error message names the table and lists the statements that were not applied, also with `--quiet`, so they can be run manually once the cause is fixed.
+ * Only one instance of the script can run against the same partition set at a time. pg_jobmon logging is not supported.
+ * The role used to run the script must own the partition set or be a member of the role that owns it, and needs the same privileges on the `pg_partman` schema and its objects as the role running `run_maintenance()`, see the Setup instructions in README.md. A superuser is not required. If child tables are kept or moved to the retention schema and `retention_keep_publication` is false (the default), the role must also own any publications the child tables are a member of, the same as for `drop_partition_time()` and `drop_partition_id()`. With the row level security policies from README.md in place, a role can only use the script on partition sets it can see in **`part_config`**.
+ * To use the script for a partition set, set its `retention` in **`part_config`** to NULL and schedule the script with the retention period instead, for example with cron. Note that `retention_keep_table` defaults to true, so child tables are only detached and kept unless it is set to false or `--keep_table false` is given. Review the output of `--dryrun` before the first run. For example:
+
+```sql
+UPDATE partman.part_config SET retention = NULL WHERE parent_table = 'app.events';
+```
+
+```
+detach_partitions_concurrently.py -c "host=localhost dbname=mydb user=partman_maintainer options='-c lock_timeout=10min'" -p app.events -r '30 days' --keep_table false --dryrun
+```
+
+ * The script is installed to the PostgreSQL binary directory (see `pg_config --bindir`), which is often not in the PATH of cron jobs, so use the full path there. The connection string is passed to libpq, so a password can be given with a password file (`.pgpass`) or the `PGPASSWORD` environment variable instead of in the connection string. The script exits with status 0 if it finished, if no child tables were eligible, or if another instance is already running for the partition set. Errors are printed to stderr with an `ERROR:` prefix and the exit status is 1. Invalid command line options exit with status 2. Warnings are printed to stderr with a `WARNING:` prefix, also with `--quiet`, and do not change the exit status, so check stderr as well when monitoring the script.
+ * `--parent (-p)`:           Parent table of an already created partition set managed by `pg_partman`. (Required)
+ * `--retention (-r)`:        Retention period. A PostgreSQL interval for time based partitioning (including epoch, text and uuid based time partitioning) or an integer value for id based partitioning. (Required)
+ * `--connection (-c)`:       Connection string for use by psycopg. Defaults to "host=" (local socket).
+ * `--keep_table`:            Override `retention_keep_table` from **`part_config`**. Valid values are "true" and "false".
+ * `--keep_index`:            Override `retention_keep_index` from **`part_config`**. Valid values are "true" and "false".
+ * `--keep_publication`:      Override `retention_keep_publication` from **`part_config`**. Valid values are "true" and "false".
+ * `--retention_schema`:      Override `retention_schema` from **`part_config`**. The schema must be owned by the same role that owns the child tables.
+ * `--dryrun`:                Show what the script will do without actually running it against the database. Highly recommend reviewing this before running for the first time.
+ * `--quiet (-q)`:            Turn off all output except errors.
+ * `--debug`:                 Show additional debugging output.
  * `--version`:               Print out the minimum version of `pg_partman` this script is meant to work with. The version of `pg_partman` installed may be greater than this.

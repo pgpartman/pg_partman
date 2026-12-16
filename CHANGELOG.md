@@ -1,3 +1,10 @@
+5.6.0
+=====
+NEW FEATURES
+------------
+ - Added new python script `detach_partitions_concurrently.py` to apply a retention policy to a partition set using `ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY`. The retention system inside the database detaches or drops child tables while holding an ACCESS EXCLUSIVE lock on the parent table, so a long running query on the partition set can cause all other queries on it to queue up behind the retention run. A concurrent detach does not block normal reads and writes, but it cannot be run inside a transaction block, so it cannot be done by a function or procedure inside the database. The script uses the same check as `drop_partition_time()` and `drop_partition_id()` to find the child tables eligible for retention and supports the existing `retention_keep_table`, `retention_keep_index`, `retention_keep_publication` and `retention_schema` options. Child tables that are kept are left the same as after a blocking detach. See the Scripts section of the documentation for its requirements and limitations. (Github Issue #677)
+
+
 5.5.1
 =====
 BUG FIXES
