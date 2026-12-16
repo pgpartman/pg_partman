@@ -160,6 +160,10 @@ Run "make install" same as above or update your respective packages to put the n
 ALTER EXTENSION pg_partman UPDATE TO '<latest version>';
 ```
 
+For two-phase commit (for example, with Citus), **install the corrected update scripts on every node before running the update**. If a worker runs an old script that uses a temporary table, PostgreSQL rejects `PREPARE TRANSACTION` and Citus rolls back the distributed update, leaving all nodes at the old version.
+
+The corrected grant-preservation steps on the 5.0.1 to 5.5.1 path require the extension owner to have `CREATE` on the extension schema instead of relying on database `TEMP` permission. An existing `partman_preserve_privs_temp` relation in that schema will stop the update without replacing it. Earlier upgrade paths that still use temporary tables are not covered.
+
 If you are doing a `pg_dump`/`pg_restore` and you've upgraded pg_partman in place from previous versions, it is recommended you use the `--column-inserts` option when dumping and/or restoring pg_partman's configuration tables. This is due to ordering of the configuration columns possibly being different (upgrades just add the columns onto the end, whereas the default of a new install may be different).
 
 If upgrading between any major versions of pg_partman (4.x -> 5.x, etc), please carefully read all intervening version notes in the [CHANGELOG](CHANGELOG.md), especially those notes for the major version. There are often additional instructions and other important considerations for the updates. Extra special considerations are needed if you are upgrading to 5+ from any version less than 5.0.0. Please see [pg_partman_5.0.1_upgrade.md](doc/pg_partman_5.0.1_upgrade.md).

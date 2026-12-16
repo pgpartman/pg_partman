@@ -1,27 +1,27 @@
-CREATE TEMP TABLE partman_preserve_privs_temp (statement text);
+CREATE UNLOGGED TABLE @extschema@.partman_preserve_privs_temp (statement text);
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.partition_data_time(text, int, interval, numeric, text, boolean, text, text[], boolean) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
 AND routine_name = 'partition_data_time'
 AND grantee != 'PUBLIC';
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.partition_data_id(text, int, bigint, numeric, text, boolean, text, text[], boolean) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
 AND routine_name = 'partition_data_id'
 AND grantee != 'PUBLIC';
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.create_parent(text, text, text, text, text, int, text, boolean, text, text[], text, boolean, text, boolean, text, text, bigint) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
 AND routine_name = 'create_parent'
 AND grantee != 'PUBLIC';
 
-INSERT INTO partman_preserve_privs_temp
+INSERT INTO @extschema@.partman_preserve_privs_temp
 SELECT 'GRANT EXECUTE ON FUNCTION @extschema@.show_partition_info(text, text, text, boolean) TO '||array_to_string(array_agg('"'||grantee::text||'"'), ',')||';'
 FROM information_schema.routine_privileges
 WHERE routine_schema = '@extschema@'
@@ -2711,7 +2711,7 @@ DO $$
 DECLARE
 v_row   record;
 BEGIN
-    FOR v_row IN SELECT statement FROM partman_preserve_privs_temp LOOP
+    FOR v_row IN SELECT statement FROM @extschema@.partman_preserve_privs_temp LOOP
         IF v_row.statement IS NOT NULL THEN
             EXECUTE v_row.statement;
         END IF;
@@ -2719,4 +2719,4 @@ BEGIN
 END
 $$;
 
-DROP TABLE IF EXISTS partman_preserve_privs_temp;
+DROP TABLE IF EXISTS @extschema@.partman_preserve_privs_temp;
