@@ -49,6 +49,7 @@ Table of Contents
     - [show_partitions](#show_partitions)
     - [show_partition_name](#show_partition_name)
     - [show_partition_info](#show_partition_info)
+    - [generate_concurrent_index_sql](#generate_concurrent_index_sql)
     - [dump_partitioned_table_definition](#dump_partitioned_table_definition)
     - [partition_gap_fill](#partition_gap_fill)
     - [apply_constraints](#apply_constraints)
@@ -559,6 +560,40 @@ RETURNS record
   * `OUT child_start_times & child_end_time` - Function returns values for these output parameters if the partition set is time-based. Otherwise outputs NULL. Note that start value is INCLUSIVE and end value is EXCLUSIVE of the given child table boundaries, exactly as they are defined in the database.
   * `OUT child_start_id & child_end_id` - Function returns values for these output parameters if the partition set is integer-based. Otherwise outputs NULL. Note that start value is INCLUSIVE and end value is EXCLUSIVE of the given child table boundaries, exactly as they are defined in the database.
   * `OUT suffix` - Outputs the text portition appended to the child table that identifies its contents minus the "_p" (Ex "20230324" OR "920000"). Useful for generating your own suffixes for partitioning similar to how pg_partman does it.
+
+
+<a id="generate_concurrent_index_sql"></a>
+```sql
+generate_concurrent_index_sql(
+    p_parent_table text
+    , p_index_name text
+    , p_index_columns text
+    , p_unique boolean DEFAULT false
+    , p_index_method text DEFAULT 'btree'
+)
+RETURNS SETOF text
+```
+
+ * Generates the SQL statements needed to add an index to an entire partition set without blocking writes. `CREATE INDEX CONCURRENTLY` cannot be run on a partitioned table, nor inside a function or transaction block, so this function only returns the commands. Run each returned statement in the order given as its own top level statement (for example, from psql).
+ * The statements returned are, in order:
+    1. `CREATE INDEX ... ON ONLY` for the parent table and any intermediate partitioned tables (subpartitioned sets). These indexes are invalid until every child index is attached.
+    2. `CREATE INDEX CONCURRENTLY` on every leaf partition, including the default. Foreign tables are skipped.
+    3. `ALTER INDEX ... ATTACH PARTITION` for each child index, deepest tables first, so the parent index becomes valid once the last child is attached.
+ * `p_parent_table` - parent table of an existing partition set managed by pg_partman. Must be schema qualified.
+ * `p_index_name` - name of the index on the parent table. Child index names are the child table name followed by `_` and this name, truncated if needed to fit the identifier length limit.
+ * `p_index_columns` - the column list, with any ordering or operator class options, placed inside the index's parentheses. Ex: `'col2, col1 DESC'`
+ * `p_unique` - create a unique index. The partition key must be included in the columns, as with any index on a partitioned table. Defaults to false.
+ * `p_index_method` - index access method. Defaults to `btree`.
+ * Example, saving the statements to a file and running them with psql:
+```sql
+\t on
+\a
+\o add_index.sql
+SELECT s || ';' FROM partman.generate_concurrent_index_sql('public.measurements', 'measurements_device_idx', 'device_id') AS s;
+\o
+\i add_index.sql
+```
+ * To make the index apply to future child tables as well, create it on the template table (or the parent table) as usual.
 
 
 <a id="dump_partitioned_table_definition"></a>
