@@ -1,3 +1,10 @@
+Unreleased
+==========
+NEW FEATURES
+------------
+ - Add `generate_concurrent_index_sql()`, which returns the SQL statements (`CREATE INDEX ... ON ONLY`, `CREATE INDEX CONCURRENTLY` on each leaf partition and `ALTER INDEX ... ATTACH PARTITION`) needed to add an index to an existing partition set, including subpartitioned sets, without blocking writes. (Github Issue #869)
+
+
 5.5.1
 =====
 BUG FIXES
