@@ -24,6 +24,7 @@ v_adv_lock                      boolean;
 v_batch_interval_id             bigint;
 v_batch_interval_time           interval;
 v_batch_loop_count              int := 0;
+v_child_locked                  boolean := FALSE;
 v_child_loop_total              bigint := 0;
 v_child_table                   text;
 v_column_list                   text;
@@ -240,7 +241,7 @@ LOOP
     END IF;
 
     IF v_child_min_time IS NULL AND v_child_min_id IS NULL THEN
-        -- No rows left in this child table. Remove from partition set.
+        -- No rows seen in this child table
 
         -- lockwait timeout for table drop
         IF p_lock_wait > 0  THEN
@@ -265,6 +266,25 @@ LOOP
         END IF; -- END p_lock_wait IF
         v_lock_obtained := FALSE; -- reset for reuse later
 
+        -- Other sessions may still commit rows to this child table while DETACH waits for its locks. Take the same locks first and check again.
+        EXECUTE format('LOCK TABLE ONLY %I.%I, ONLY %I.%I IN ACCESS EXCLUSIVE MODE'
+                        , v_parent_schema
+                        , v_parent_tablename
+                        , v_parent_schema
+                        , v_child_table);
+        v_child_locked := TRUE;
+
+        IF v_control_type = 'time' OR (v_control_type = 'id' AND v_epoch <> 'none') THEN
+            EXECUTE format('SELECT min(%s) FROM %I.%I', v_partition_expression, v_parent_schema, v_child_table) INTO v_child_min_time;
+        ELSIF (v_control_type IN ('text', 'uuid')) THEN
+            EXECUTE format('SELECT %s((SELECT min(%s::text) FROM %I.%I))', v_time_decoder_safe, v_partition_expression, v_parent_schema, v_child_table) INTO v_child_min_time;
+        ELSIF v_control_type = 'id' THEN
+            EXECUTE format('SELECT min(%s) FROM %I.%I', v_partition_expression, v_parent_schema, v_child_table) INTO v_child_min_id;
+        END IF;
+    END IF;
+
+    IF v_child_min_time IS NULL AND v_child_min_id IS NULL THEN
+        -- No rows left in this child table. Remove from partition set.
         v_sql := format('ALTER TABLE %I.%I DETACH PARTITION %I.%I'
                         , v_parent_schema
                         , v_parent_tablename
@@ -287,6 +307,7 @@ LOOP
             END IF;
         END IF;
 
+        v_child_locked := FALSE;
         v_undo_count := v_undo_count + 1;
         EXIT outer_child_loop WHEN v_batch_loop_count >= p_loop_count; -- Exit outer FOR loop if p_loop_count is reached
         CONTINUE outer_child_loop; -- skip data moving steps below
@@ -431,7 +452,8 @@ LOOP
 
         END IF; -- end v_control_type check
 
-        EXIT outer_child_loop WHEN v_batch_loop_count >= p_loop_count; -- Exit outer FOR loop if p_loop_count is reached
+        -- Exit outer FOR loop if p_loop_count is reached. A locked child table is finished first since other sessions could add rows to it again.
+        EXIT outer_child_loop WHEN v_batch_loop_count >= p_loop_count AND NOT v_child_locked;
 
     END LOOP inner_child_loop;
 END LOOP outer_child_loop;
